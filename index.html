@@ -1,0 +1,1315 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Square POS Prototype</title>
+
+  <!-- Square Web Payments SDK (sandbox) -->
+  <script src="https://sandbox.web.squarecdn.com/v1/square.js"></script>
+
+  <style>
+    /* ── Design tokens ───────────────────────────────────────────── */
+    :root {
+      --bg: #0d0f14;
+      --surface: #151820;
+      --card: #1c2030;
+      --border: #262d42;
+      --accent: #3d7fff;
+      --accent-hi: #5b97ff;
+      --success: #2fcb7f;
+      --warn: #f5a623;
+      --danger: #e05252;
+      --text: #e8ecf5;
+      --muted: #7c87a3;
+      --font-ui: 'Inter', system-ui, sans-serif;
+      --font-mono: 'JetBrains Mono', 'Fira Code', monospace;
+      --radius: 10px;
+      --shadow: 0 4px 24px rgba(0, 0, 0, .45);
+    }
+
+    /* ── Reset ───────────────────────────────────────────────────── */
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html {
+      font-size: 15px;
+    }
+
+    body {
+      font-family: var(--font-ui);
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: grid;
+      grid-template-columns: 1fr 420px;
+      grid-template-rows: 56px 1fr;
+      grid-template-areas: "nav  nav" "pos  panel";
+    }
+
+    /* ── Nav ─────────────────────────────────────────────────────── */
+    nav {
+      grid-area: nav;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 0 24px;
+    }
+
+    .logo {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 700;
+      font-size: 1rem;
+      letter-spacing: -.3px;
+    }
+
+    .logo svg {
+      color: var(--accent);
+    }
+
+    .env-badge {
+      margin-left: auto;
+      background: #1a2a1a;
+      color: var(--success);
+      border: 1px solid #2a4a2a;
+      border-radius: 20px;
+      padding: 2px 10px;
+      font-size: .72rem;
+      font-family: var(--font-mono);
+      letter-spacing: .5px;
+    }
+
+    .env-badge.prod {
+      background: #2a1a1a;
+      color: var(--danger);
+      border-color: #4a2a2a;
+    }
+
+    #location-name {
+      font-size: .8rem;
+      color: var(--muted);
+      margin-left: 8px;
+    }
+
+    /* ── POS Grid ────────────────────────────────────────────────── */
+    .pos-area {
+      grid-area: pos;
+      padding: 20px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    /* ── Section label ───────────────────────────────────────────── */
+    .section-label {
+      font-size: .7rem;
+      font-weight: 600;
+      letter-spacing: 1.2px;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+
+    /* ── Products ────────────────────────────────────────────────── */
+    .products-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+      gap: 10px;
+    }
+
+    .product-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px 12px;
+      cursor: pointer;
+      transition: border-color .15s, transform .1s;
+      user-select: none;
+      text-align: center;
+    }
+
+    .product-card:hover {
+      border-color: var(--accent);
+      transform: translateY(-1px);
+    }
+
+    .product-card:active {
+      transform: translateY(0);
+    }
+
+    .product-card.selected {
+      border-color: var(--accent);
+      background: #1a243a;
+    }
+
+    .product-icon {
+      font-size: 2rem;
+      margin-bottom: 6px;
+    }
+
+    .product-name {
+      font-size: .8rem;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    .product-price {
+      font-size: .78rem;
+      color: var(--accent-hi);
+      margin-top: 2px;
+    }
+
+    /* ── Cart ────────────────────────────────────────────────────── */
+    .cart {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+
+    .cart-header {
+      background: var(--surface);
+      padding: 10px 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid var(--border);
+      font-size: .85rem;
+      font-weight: 600;
+    }
+
+    .cart-items {
+      min-height: 60px;
+    }
+
+    .cart-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 16px;
+      border-bottom: 1px solid var(--border);
+      font-size: .85rem;
+    }
+
+    .cart-item:last-child {
+      border-bottom: none;
+    }
+
+    .cart-item-name {
+      flex: 1;
+    }
+
+    .qty-btn {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: .9rem;
+      transition: background .15s;
+    }
+
+    .qty-btn:hover {
+      background: var(--accent);
+      border-color: var(--accent);
+    }
+
+    .cart-item-price {
+      font-family: var(--font-mono);
+      color: var(--accent-hi);
+      width: 60px;
+      text-align: right;
+    }
+
+    .cart-empty {
+      padding: 20px 16px;
+      color: var(--muted);
+      font-size: .85rem;
+      text-align: center;
+    }
+
+    .cart-total {
+      padding: 12px 16px;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .cart-total-label {
+      font-size: .85rem;
+      color: var(--muted);
+    }
+
+    .cart-total-amount {
+      font-size: 1.4rem;
+      font-weight: 700;
+      font-family: var(--font-mono);
+      color: var(--text);
+    }
+
+    .btn-clear {
+      font-size: .75rem;
+      color: var(--muted);
+      cursor: pointer;
+      background: none;
+      border: none;
+      padding: 0;
+    }
+
+    .btn-clear:hover {
+      color: var(--danger);
+    }
+
+    /* ── Panel ───────────────────────────────────────────────────── */
+    .panel {
+      grid-area: panel;
+      background: var(--surface);
+      border-left: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .panel-tabs {
+      display: flex;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .tab-btn {
+      flex: 1;
+      padding: 13px 6px;
+      font-size: .78rem;
+      font-weight: 600;
+      letter-spacing: .3px;
+      background: none;
+      border: none;
+      color: var(--muted);
+      cursor: pointer;
+      border-bottom: 2px solid transparent;
+      margin-bottom: -1px;
+      transition: color .15s, border-color .15s;
+    }
+
+    .tab-btn.active {
+      color: var(--accent-hi);
+      border-bottom-color: var(--accent);
+    }
+
+    .tab-btn:hover:not(.active) {
+      color: var(--text);
+    }
+
+    .panel-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    /* ── Online payment form ─────────────────────────────────────── */
+    #sq-card-container {
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px;
+      background: var(--card);
+      min-height: 90px;
+    }
+
+    .pay-btn {
+      width: 100%;
+      padding: 13px;
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      border-radius: var(--radius);
+      font-size: .9rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background .15s, opacity .15s;
+      letter-spacing: .2px;
+    }
+
+    .pay-btn:hover:not(:disabled) {
+      background: var(--accent-hi);
+    }
+
+    .pay-btn:disabled {
+      opacity: .5;
+      cursor: not-allowed;
+    }
+
+    .pay-btn.success {
+      background: var(--success);
+    }
+
+    .pay-btn.danger {
+      background: var(--danger);
+    }
+
+    /* ── Terminal tab ────────────────────────────────────────────── */
+    select,
+    input[type="text"] {
+      width: 100%;
+      padding: 10px 12px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      color: var(--text);
+      font-size: .85rem;
+      font-family: var(--font-ui);
+      outline: none;
+      transition: border-color .15s;
+    }
+
+    select:focus,
+    input:focus {
+      border-color: var(--accent);
+    }
+
+    .input-group {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .input-label {
+      font-size: .75rem;
+      color: var(--muted);
+    }
+
+    .device-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 12px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      font-size: .82rem;
+    }
+
+    .device-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--muted);
+      flex-shrink: 0;
+    }
+
+    .device-dot.online {
+      background: var(--success);
+      box-shadow: 0 0 6px var(--success);
+    }
+
+    .device-name {
+      flex: 1;
+      font-weight: 600;
+    }
+
+    .device-id {
+      font-family: var(--font-mono);
+      font-size: .7rem;
+      color: var(--muted);
+    }
+
+    .device-select-btn {
+      font-size: .75rem;
+      padding: 4px 10px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      color: var(--text);
+      cursor: pointer;
+    }
+
+    .device-select-btn:hover {
+      border-color: var(--accent);
+      color: var(--accent-hi);
+    }
+
+    .device-select-btn.selected {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+
+    /* ── Pair tab ─────────────────────────────────────────────────── */
+    .code-display {
+      text-align: center;
+      padding: 20px;
+      background: var(--card);
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+    }
+
+    .pair-code {
+      font-size: 2.6rem;
+      font-family: var(--font-mono);
+      font-weight: 700;
+      letter-spacing: 6px;
+      color: var(--accent-hi);
+    }
+
+    .pair-instructions {
+      font-size: .78rem;
+      color: var(--muted);
+      margin-top: 8px;
+      line-height: 1.6;
+    }
+
+    .pair-status {
+      font-size: .8rem;
+      padding: 6px 12px;
+      border-radius: 6px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      text-align: center;
+    }
+
+    .pair-status.paired {
+      background: #162a1f;
+      border-color: #2a5a3a;
+      color: var(--success);
+    }
+
+    .pair-status.pending {
+      background: #1a1a0d;
+      border-color: #3a3a1a;
+      color: var(--warn);
+    }
+
+    /* ── Toast / Result ──────────────────────────────────────────── */
+    .toast-stack {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      z-index: 999;
+    }
+
+    .toast {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 12px 16px;
+      border-radius: var(--radius);
+      background: var(--card);
+      border: 1px solid var(--border);
+      box-shadow: var(--shadow);
+      max-width: 340px;
+      font-size: .82rem;
+      animation: slideIn .25s ease;
+    }
+
+    .toast.success {
+      border-color: var(--success);
+    }
+
+    .toast.error {
+      border-color: var(--danger);
+    }
+
+    .toast.info {
+      border-color: var(--accent);
+    }
+
+    .toast-icon {
+      font-size: 1.1rem;
+      flex-shrink: 0;
+      margin-top: 1px;
+    }
+
+    .toast-title {
+      font-weight: 700;
+      margin-bottom: 2px;
+    }
+
+    .toast-body {
+      color: var(--muted);
+      line-height: 1.4;
+    }
+
+    @keyframes slideIn {
+      from {
+        opacity: 0;
+        transform: translateX(20px);
+      }
+
+      to {
+        opacity: 1;
+        transform: none;
+      }
+    }
+
+    /* ── Checkout status ─────────────────────────────────────────── */
+    .status-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: .75rem;
+      font-family: var(--font-mono);
+      padding: 3px 10px;
+      border-radius: 20px;
+      background: var(--card);
+      border: 1px solid var(--border);
+    }
+
+    .status-chip.PENDING {
+      border-color: var(--warn);
+      color: var(--warn);
+    }
+
+    .status-chip.COMPLETED {
+      border-color: var(--success);
+      color: var(--success);
+    }
+
+    .status-chip.CANCELED {
+      border-color: var(--danger);
+      color: var(--danger);
+    }
+
+    /* ── Log ─────────────────────────────────────────────────────── */
+    .log {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      font-family: var(--font-mono);
+      font-size: .72rem;
+      color: var(--muted);
+      padding: 12px;
+      max-height: 160px;
+      overflow-y: auto;
+      line-height: 1.7;
+    }
+
+    .log-line.ok {
+      color: var(--success);
+    }
+
+    .log-line.err {
+      color: var(--danger);
+    }
+
+    .log-line.info {
+      color: var(--accent-hi);
+    }
+
+    /* ── Sandbox cards info ──────────────────────────────────────── */
+    .sandbox-card {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 7px 10px;
+      background: var(--card);
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      font-size: .78rem;
+    }
+
+    .sandbox-card-num {
+      font-family: var(--font-mono);
+      color: var(--accent-hi);
+    }
+
+    .sandbox-card-label {
+      color: var(--muted);
+    }
+
+    /* ── Divider ─────────────────────────────────────────────────── */
+    .divider {
+      height: 1px;
+      background: var(--border);
+    }
+
+    /* ── Scrollbar ───────────────────────────────────────────────── */
+    ::-webkit-scrollbar {
+      width: 5px;
+    }
+
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+    ::-webkit-scrollbar-thumb {
+      background: var(--border);
+      border-radius: 10px;
+    }
+
+    /* ── Terminal checkout status panel ─────────────────────────── */
+    .checkout-tracker {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px;
+      display: none;
+    }
+
+    .checkout-tracker.visible {
+      display: block;
+    }
+
+    .tracker-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 6px;
+      font-size: .82rem;
+    }
+
+    .tracker-label {
+      color: var(--muted);
+    }
+  </style>
+</head>
+
+<body>
+
+  <!-- ── Nav ──────────────────────────────────────────────────────────── -->
+  <nav>
+    <div class="logo">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+        stroke-linecap="round" stroke-linejoin="round">
+        <rect x="2" y="5" width="20" height="14" rx="2" />
+        <line x1="2" y1="10" x2="22" y2="10" />
+      </svg>
+      Square POS Prototype
+    </div>
+    <span id="location-name">Loading…</span>
+    <span class="env-badge" id="env-badge">SANDBOX</span>
+  </nav>
+
+  <!-- ── POS Area ─────────────────────────────────────────────────────── -->
+  <div class="pos-area">
+
+    <!-- Products -->
+    <div>
+      <div class="section-label">Products</div>
+      <div class="products-grid" id="products-grid">
+        <!-- Injected by JS -->
+      </div>
+    </div>
+
+    <!-- Cart -->
+    <div>
+      <div class="section-label">Cart</div>
+      <div class="cart">
+        <div class="cart-header">
+          <span>Current Order</span>
+          <button class="btn-clear" onclick="clearCart()">Clear</button>
+        </div>
+        <div class="cart-items" id="cart-items">
+          <div class="cart-empty" id="cart-empty">No items yet — tap a product to add</div>
+        </div>
+        <div class="cart-total">
+          <span class="cart-total-label">Total</span>
+          <span class="cart-total-amount" id="cart-total">$0.00</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Sandbox test cards info -->
+    <div>
+      <div class="section-label">Sandbox Test Cards</div>
+      <div style="display:flex; flex-direction:column; gap:6px;" id="sandbox-cards">
+        <!-- filled by JS -->
+      </div>
+    </div>
+
+    <!-- Activity Log -->
+    <div>
+      <div class="section-label">Activity Log</div>
+      <div class="log" id="log"><span class="log-line info">Initializing…</span></div>
+    </div>
+  </div>
+
+  <!-- ── Payment Panel ─────────────────────────────────────────────────── -->
+  <div class="panel">
+    <div class="panel-tabs">
+      <button class="tab-btn active" onclick="showTab('online')">💳 Online</button>
+      <button class="tab-btn" onclick="showTab('terminal')">🖥 Terminal</button>
+      <button class="tab-btn" onclick="showTab('pair')">🔗 Pair Device</button>
+    </div>
+
+    <!-- ── Tab: Online Payment ─────────────────────────────────────────── -->
+    <div class="panel-body" id="tab-online">
+      <div class="section-label">Card Payment (Web SDK)</div>
+      <p style="font-size:.78rem;color:var(--muted);line-height:1.6;">
+        Enter card details below. The SDK tokenizes the card number in the browser —
+        only a secure nonce is sent to your backend.
+      </p>
+      <div id="sq-card-container"></div>
+      <button class="pay-btn" id="pay-btn" onclick="payOnline()" disabled>
+        Pay $0.00 Online
+      </button>
+    </div>
+
+    <!-- ── Tab: Terminal ───────────────────────────────────────────────── -->
+    <div class="panel-body" id="tab-terminal" style="display:none;">
+      <div class="section-label">Square Terminal</div>
+      <p style="font-size:.78rem;color:var(--muted);line-height:1.6;">
+        Select a paired device and send a checkout request to the physical (or sandbox virtual) Square Terminal.
+      </p>
+
+      <div class="input-group">
+        <span class="input-label">Selected Device</span>
+        <select id="device-select">
+          <option value="">— Load devices below —</option>
+        </select>
+      </div>
+
+      <button class="pay-btn" onclick="loadDevices()"
+        style="background:var(--surface);border:1px solid var(--border);color:var(--text);">
+        🔄 Refresh Devices
+      </button>
+
+      <div style="display:flex;flex-direction:column;gap:6px;" id="device-list">
+        <!-- device cards -->
+      </div>
+
+      <div class="divider"></div>
+
+      <button class="pay-btn" id="terminal-pay-btn" onclick="terminalCheckout()" disabled>
+        Send $0.00 to Terminal
+      </button>
+
+      <!-- Active checkout tracker -->
+      <div class="checkout-tracker" id="checkout-tracker">
+        <div class="tracker-row">
+          <span class="tracker-label">Checkout ID</span>
+          <span id="tracker-id" style="font-family:var(--font-mono);font-size:.75rem;"></span>
+        </div>
+        <div class="tracker-row">
+          <span class="tracker-label">Status</span>
+          <span id="tracker-status" class="status-chip PENDING">PENDING</span>
+        </div>
+        <div style="display:flex;gap:8px;margin-top:8px;">
+          <button class="pay-btn"
+            style="background:var(--surface);border:1px solid var(--border);color:var(--text);font-size:.8rem;padding:8px;"
+            onclick="pollCheckout()">↻ Poll</button>
+          <button class="pay-btn" style="background:var(--danger);font-size:.8rem;padding:8px;"
+            onclick="cancelCheckout()">✕ Cancel</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── Tab: Pair Device ────────────────────────────────────────────── -->
+    <div class="panel-body" id="tab-pair" style="display:none;">
+      <div class="section-label">Pair a Square Terminal</div>
+      <p style="font-size:.78rem;color:var(--muted);line-height:1.6;">
+        A device code is generated for your location. On the Square Terminal, go to
+        <strong>Settings → Account → Pairing Code</strong> and enter the code shown here.
+      </p>
+
+      <div class="input-group">
+        <span class="input-label">Terminal Name (label for your records)</span>
+        <input type="text" id="terminal-name" placeholder="e.g. Cashier 1" value="POS Terminal A" />
+      </div>
+
+      <button class="pay-btn" onclick="pairDevice()">Generate Pairing Code</button>
+
+      <div class="code-display" id="pair-code-display" style="display:none;">
+        <div style="font-size:.7rem;text-transform:uppercase;letter-spacing:1px;color:var(--muted);margin-bottom:10px;">
+          Enter on Terminal</div>
+        <div class="pair-code" id="pair-code-value">------</div>
+        <div class="pair-instructions">
+          On the Square Terminal, tap <strong>Settings → Account → Pairing Code</strong><br>
+          and enter the code above. This code expires in 5 minutes.
+        </div>
+      </div>
+
+      <div class="pair-status pending" id="pair-status-display" style="display:none;">
+        ⏳ Waiting for terminal to enter pairing code…
+      </div>
+
+      <button class="pay-btn" id="poll-pair-btn" onclick="pollPairing()"
+        style="display:none;background:var(--surface);border:1px solid var(--border);color:var(--text);">
+        ↻ Check Pairing Status
+      </button>
+    </div>
+  </div>
+
+  <!-- ── Toast stack ───────────────────────────────────────────────────── -->
+  <div class="toast-stack" id="toast-stack"></div>
+
+  <script>
+    // ─── Config ───────────────────────────────────────────────────────────────────
+    // Replace with your Square Sandbox Application ID from Developer Dashboard
+    let APP_ID = "sq0idp-VGaNPLO-Qt6qcAqS3ytUDQ";   // 👈 your App ID
+    let LOCATION_ID = "L4VX3BXGCQ896";                        // 👈 your Location ID
+    const API_BASE = "/api";
+
+    // ─── State ────────────────────────────────────────────────────────────────────
+    const cart = {};   // { productId: { product, qty } }
+    let card = null; // Square Card element
+    let activeCheckoutId = null;
+    let activePairCodeId = null;
+    let selectedDeviceId = null;
+
+    // ─── Products ─────────────────────────────────────────────────────────────────
+    const PRODUCTS = [
+      { id: "p1", name: "Espresso", price: 350, icon: "☕" },
+      { id: "p2", name: "Latte", price: 500, icon: "🥛" },
+      { id: "p3", name: "Croissant", price: 425, icon: "🥐" },
+      { id: "p4", name: "Sandwich", price: 850, icon: "🥪" },
+      { id: "p5", name: "Orange Juice", price: 380, icon: "🍊" },
+      { id: "p6", name: "Cheesecake", price: 620, icon: "🍰" },
+      { id: "p7", name: "Sparkling Water", price: 290, icon: "💧" },
+      { id: "p8", name: "Muffin", price: 320, icon: "🧁" },
+    ];
+
+    // ─── Utility ──────────────────────────────────────────────────────────────────
+    function cents(n) { return `$${(n / 100).toFixed(2)}`; }
+
+    function log(msg, type = "info") {
+      const el = document.getElementById("log");
+      const line = document.createElement("div");
+      line.className = `log-line ${type}`;
+      const t = new Date().toLocaleTimeString();
+      line.textContent = `[${t}] ${msg}`;
+      el.appendChild(line);
+      el.scrollTop = el.scrollHeight;
+    }
+
+    function toast(title, body, type = "info") {
+      const icons = { success: "✅", error: "❌", info: "ℹ️" };
+      const el = document.createElement("div");
+      el.className = `toast ${type}`;
+      el.innerHTML = `<span class="toast-icon">${icons[type] || "•"}</span>
+    <div><div class="toast-title">${title}</div><div class="toast-body">${body}</div></div>`;
+      document.getElementById("toast-stack").appendChild(el);
+      setTimeout(() => el.remove(), 5500);
+    }
+
+    // ─── Render products ──────────────────────────────────────────────────────────
+    function renderProducts() {
+      const grid = document.getElementById("products-grid");
+      grid.innerHTML = PRODUCTS.map(p => `
+    <div class="product-card" id="pc-${p.id}" onclick="addToCart('${p.id}')">
+      <div class="product-icon">${p.icon}</div>
+      <div class="product-name">${p.name}</div>
+      <div class="product-price">${cents(p.price)}</div>
+    </div>`).join("");
+    }
+
+    // ─── Cart ─────────────────────────────────────────────────────────────────────
+    function addToCart(id) {
+      const p = PRODUCTS.find(x => x.id === id);
+      if (!p) return;
+      if (!cart[id]) cart[id] = { product: p, qty: 0 };
+      cart[id].qty++;
+      renderCart();
+      log(`Added ${p.name}`, "ok");
+    }
+
+    function changeQty(id, delta) {
+      if (!cart[id]) return;
+      cart[id].qty += delta;
+      if (cart[id].qty <= 0) delete cart[id];
+      renderCart();
+    }
+
+    function clearCart() {
+      Object.keys(cart).forEach(k => delete cart[k]);
+      renderCart();
+      log("Cart cleared");
+    }
+
+    function cartTotal() {
+      return Object.values(cart).reduce((s, { product, qty }) => s + product.price * qty, 0);
+    }
+
+    function renderCart() {
+      const total = cartTotal();
+      const container = document.getElementById("cart-items");
+      const emptyEl = document.getElementById("cart-empty");
+      const totalEl = document.getElementById("cart-total");
+      const payBtn = document.getElementById("pay-btn");
+      const termBtn = document.getElementById("terminal-pay-btn");
+
+      totalEl.textContent = cents(total);
+      payBtn.textContent = `Pay ${cents(total)} Online`;
+      payBtn.disabled = (total <= 0 || !card);
+      termBtn.textContent = `Send ${cents(total)} to Terminal`;
+      termBtn.disabled = (total <= 0 || !selectedDeviceId);
+
+      const items = Object.values(cart);
+      if (items.length === 0) {
+        container.innerHTML = `<div class="cart-empty" id="cart-empty">No items yet — tap a product to add</div>`;
+        return;
+      }
+
+      container.innerHTML = items.map(({ product, qty }) => `
+    <div class="cart-item">
+      <span>${product.icon}</span>
+      <span class="cart-item-name">${product.name}</span>
+      <button class="qty-btn" onclick="changeQty('${product.id}',-1)">−</button>
+      <span style="font-family:var(--font-mono);width:20px;text-align:center;">${qty}</span>
+      <button class="qty-btn" onclick="changeQty('${product.id}',1)">+</button>
+      <span class="cart-item-price">${cents(product.price * qty)}</span>
+    </div>`).join("");
+    }
+
+    // ─── Tabs ─────────────────────────────────────────────────────────────────────
+    function showTab(name) {
+      ["online", "terminal", "pair"].forEach(t => {
+        document.getElementById(`tab-${t}`).style.display = (t === name) ? "flex" : "none";
+        document.querySelectorAll(".tab-btn").forEach((b, i) => {
+          b.classList.toggle("active", ["online", "terminal", "pair"][i] === name);
+        });
+      });
+    }
+
+    // ─── Square Web Payments SDK ──────────────────────────────────────────────────
+    async function initSquare() {
+      if (!window.Square) {
+        log("Square SDK not loaded — check APP_ID or network", "err");
+        return;
+      }
+      try {
+        const payments = window.Square.payments(APP_ID, LOCATION_ID);
+        card = await payments.card({
+          style: {
+            ".input-container": { borderColor: "#262d42", borderRadius: "8px" },
+            ".input-container.is-focus": { borderColor: "#3d7fff" },
+            "input": { color: "#e8ecf5", backgroundColor: "#1c2030" },
+            "input::placeholder": { color: "#7c87a3" },
+            ".message-text": { color: "#7c87a3" },
+          }
+        });
+        await card.attach("#sq-card-container");
+        log("Square Web Payments SDK initialized ✓", "ok");
+
+        // re-evaluate pay button once card is ready
+        renderCart();
+      } catch (e) {
+        log(`SDK init error: ${e.message}`, "err");
+        document.getElementById("sq-card-container").innerHTML =
+          `<p style="color:var(--warn);font-size:.8rem;padding:8px;">⚠️ Set your real APP_ID and LOCATION_ID to load the card widget.</p>`;
+      }
+    }
+
+    // ─── Online Payment ───────────────────────────────────────────────────────────
+    async function payOnline() {
+      const total = cartTotal();
+      if (total <= 0) { toast("Empty cart", "Add items first", "error"); return; }
+      if (!card) { toast("SDK not ready", "Card element not loaded", "error"); return; }
+
+      const btn = document.getElementById("pay-btn");
+      btn.disabled = true;
+      btn.textContent = "Processing…";
+      log("Tokenizing card via Web Payments SDK…");
+
+      try {
+        const result = await card.tokenize();
+        if (result.status !== "OK") {
+          log(`Tokenization failed: ${JSON.stringify(result.errors)}`, "err");
+          toast("Card error", result.errors?.[0]?.message || "Tokenization failed", "error");
+          btn.disabled = false;
+          btn.textContent = `Pay ${cents(total)} Online`;
+          return;
+        }
+
+        log(`Got nonce: ${result.token.slice(0, 20)}…`);
+
+        const res = await fetch(`${API_BASE}/pay/online`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            sourceId: result.token,
+            amount_cents: total,
+            currency: "USD",
+            note: `POS order ${new Date().toISOString()}`,
+            idempotency_key: crypto.randomUUID(),
+          }),
+        });
+
+        const data = await res.json();
+        if (data.success) {
+          log(`Payment ${data.payment_id} — ${data.status}`, "ok");
+          toast("Payment successful!", `ID: ${data.payment_id}`, "success");
+          if (data.receipt_url) {
+            log(`Receipt: ${data.receipt_url}`, "info");
+          }
+          clearCart();
+          btn.textContent = "✓ Paid";
+          btn.classList.add("success");
+          setTimeout(() => { btn.classList.remove("success"); btn.textContent = "Pay $0.00 Online"; }, 3000);
+        } else {
+          const errMsg = data.errors?.[0]?.detail || "Unknown error";
+          log(`Payment failed: ${errMsg}`, "err");
+          toast("Payment failed", errMsg, "error");
+          btn.textContent = `Pay ${cents(total)} Online`;
+        }
+      } catch (e) {
+        log(`Network error: ${e.message}`, "err");
+        toast("Network error", e.message, "error");
+        btn.textContent = `Pay ${cents(total)} Online`;
+      }
+
+      btn.disabled = (cartTotal() <= 0);
+    }
+
+    // ─── Devices ──────────────────────────────────────────────────────────────────
+    async function loadDevices() {
+      log("Loading paired devices…");
+      const listEl = document.getElementById("device-list");
+      const selectEl = document.getElementById("device-select");
+      listEl.innerHTML = `<div style="font-size:.8rem;color:var(--muted);">Loading…</div>`;
+
+      try {
+        const res = await fetch(`${API_BASE}/devices`);
+        const data = await res.json();
+
+        if (!data.success || data.devices.length === 0) {
+          listEl.innerHTML = `<div style="font-size:.8rem;color:var(--muted);">No paired devices found. Use the Pair tab to add one.</div>`;
+          selectEl.innerHTML = `<option value="">— No devices paired —</option>`;
+          log("No devices found", "err");
+          return;
+        }
+
+        selectEl.innerHTML = data.devices.map(d =>
+          `<option value="${d.id}">${d.name} (${d.model})</option>`
+        ).join("");
+
+        listEl.innerHTML = data.devices.map(d => `
+      <div class="device-item">
+        <div class="device-dot ${d.status === 'AVAILABLE' ? 'online' : ''}"></div>
+        <div>
+          <div class="device-name">${d.name}</div>
+          <div class="device-id">${d.id}</div>
+        </div>
+        <button class="device-select-btn ${selectedDeviceId === d.id ? 'selected' : ''}"
+          onclick="selectDevice('${d.id}','${d.name}')">
+          ${selectedDeviceId === d.id ? '✓ Selected' : 'Select'}
+        </button>
+      </div>`).join("");
+
+        log(`Loaded ${data.devices.length} device(s)`, "ok");
+      } catch (e) {
+        log(`Error loading devices: ${e.message}`, "err");
+        listEl.innerHTML = `<div style="font-size:.8rem;color:var(--danger);">Backend not reachable — start Flask first</div>`;
+      }
+    }
+
+    function selectDevice(id, name) {
+      selectedDeviceId = id;
+      document.getElementById("device-select").value = id;
+      renderCart();
+      loadDevices(); // re-render button states
+      toast("Device selected", name, "info");
+      log(`Selected device: ${name} (${id})`, "ok");
+    }
+
+    // ─── Terminal Checkout ────────────────────────────────────────────────────────
+    async function terminalCheckout() {
+      const total = cartTotal();
+      const deviceId = selectedDeviceId || document.getElementById("device-select").value;
+      if (!deviceId) { toast("No device", "Select a device first", "error"); return; }
+      if (total <= 0) { toast("Empty cart", "Add items first", "error"); return; }
+
+      const btn = document.getElementById("terminal-pay-btn");
+      btn.disabled = true;
+      btn.textContent = "Sending to Terminal…";
+      log(`Sending checkout ${cents(total)} → device ${deviceId}…`);
+
+      try {
+        const res = await fetch(`${API_BASE}/terminal/checkout`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            device_id: deviceId,
+            amount_cents: total,
+            currency: "USD",
+            note: `POS terminal order ${new Date().toISOString()}`,
+          }),
+        });
+        const data = await res.json();
+
+        if (data.success) {
+          activeCheckoutId = data.checkout_id;
+          log(`Terminal checkout created: ${activeCheckoutId} — ${data.status}`, "ok");
+          toast("Checkout sent!", `ID: ${activeCheckoutId.slice(0, 12)}…`, "success");
+
+          // Show tracker
+          const tracker = document.getElementById("checkout-tracker");
+          document.getElementById("tracker-id").textContent = activeCheckoutId.slice(0, 16) + "…";
+          document.getElementById("tracker-status").textContent = data.status;
+          document.getElementById("tracker-status").className = `status-chip ${data.status}`;
+          tracker.classList.add("visible");
+          clearCart();
+        } else {
+          const errMsg = data.errors?.[0]?.detail || "Unknown error";
+          log(`Terminal checkout failed: ${errMsg}`, "err");
+          toast("Checkout failed", errMsg, "error");
+          btn.disabled = false;
+          btn.textContent = `Send ${cents(total)} to Terminal`;
+        }
+      } catch (e) {
+        log(`Network error: ${e.message}`, "err");
+        toast("Network error", e.message, "error");
+        btn.disabled = false;
+        btn.textContent = `Send ${cents(cartTotal())} to Terminal`;
+      }
+    }
+
+    async function pollCheckout() {
+      if (!activeCheckoutId) return;
+      log(`Polling checkout ${activeCheckoutId}…`);
+      try {
+        const res = await fetch(`${API_BASE}/terminal/checkout/${activeCheckoutId}`);
+        const data = await res.json();
+        if (data.success) {
+          const statusEl = document.getElementById("tracker-status");
+          statusEl.textContent = data.status;
+          statusEl.className = `status-chip ${data.status}`;
+          log(`Checkout ${activeCheckoutId} → ${data.status}`, data.status === "COMPLETED" ? "ok" : "info");
+          if (data.status === "COMPLETED") {
+            toast("Terminal payment complete!", `Checkout ${activeCheckoutId.slice(0, 12)}…`, "success");
+          }
+        }
+      } catch (e) {
+        log(`Poll error: ${e.message}`, "err");
+      }
+    }
+
+    async function cancelCheckout() {
+      if (!activeCheckoutId) return;
+      log(`Cancelling checkout ${activeCheckoutId}…`);
+      try {
+        const res = await fetch(`${API_BASE}/terminal/checkout/${activeCheckoutId}/cancel`, { method: "POST" });
+        const data = await res.json();
+        if (data.success) {
+          log(`Checkout cancelled`, "ok");
+          toast("Checkout cancelled", "", "info");
+          document.getElementById("checkout-tracker").classList.remove("visible");
+          activeCheckoutId = null;
+        }
+      } catch (e) {
+        log(`Cancel error: ${e.message}`, "err");
+      }
+    }
+
+    // ─── Pair Device ──────────────────────────────────────────────────────────────
+    async function pairDevice() {
+      const name = document.getElementById("terminal-name").value || "POS Terminal";
+      log(`Generating pairing code for "${name}"…`);
+
+      try {
+        const res = await fetch(`${API_BASE}/devices/pair`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name }),
+        });
+        const data = await res.json();
+
+        if (data.success) {
+          activePairCodeId = data.device_code_id;
+          document.getElementById("pair-code-value").textContent = data.code;
+          document.getElementById("pair-code-display").style.display = "block";
+          document.getElementById("pair-status-display").style.display = "block";
+          document.getElementById("poll-pair-btn").style.display = "block";
+          log(`Pairing code generated: ${data.code}`, "ok");
+          toast("Pairing code ready", `Enter code on terminal: ${data.code}`, "info");
+        } else {
+          const errMsg = data.errors?.[0]?.detail || "Unknown error";
+          log(`Pairing failed: ${errMsg}`, "err");
+          toast("Pairing failed", errMsg, "error");
+        }
+      } catch (e) {
+        log(`Network error: ${e.message}`, "err");
+        toast("Network error", e.message, "error");
+      }
+    }
+
+    async function pollPairing() {
+      if (!activePairCodeId) return;
+      log(`Checking pairing status…`);
+      try {
+        const res = await fetch(`${API_BASE}/devices/pair/${activePairCodeId}`);
+        const data = await res.json();
+        if (data.success) {
+          const statusEl = document.getElementById("pair-status-display");
+          if (data.status === "PAIRED") {
+            statusEl.textContent = `✅ Paired! Device ID: ${data.device_id}`;
+            statusEl.className = "pair-status paired";
+            log(`Device paired: ${data.device_id}`, "ok");
+            toast("Device paired!", data.device_id, "success");
+          } else {
+            statusEl.textContent = `⏳ Status: ${data.status} — waiting for terminal…`;
+            log(`Pairing status: ${data.status}`, "info");
+          }
+        }
+      } catch (e) {
+        log(`Poll error: ${e.message}`, "err");
+      }
+    }
+
+    // ─── Sandbox info ─────────────────────────────────────────────────────────────
+    async function loadSandboxInfo() {
+      try {
+        const res = await fetch(`${API_BASE}/sandbox/info`);
+        const data = await res.json();
+        if (data.success) {
+          document.getElementById("location-name").textContent = data.location_name;
+          const badge = document.getElementById("env-badge");
+          badge.textContent = data.environment.toUpperCase();
+          if (data.environment === "production") badge.classList.add("prod");
+
+          APP_ID = data.app_id || APP_ID;
+          LOCATION_ID = data.location_id || LOCATION_ID;
+
+          const cardsEl = document.getElementById("sandbox-cards");
+          cardsEl.innerHTML = data.sandbox_cards.map(c => `
+        <div class="sandbox-card">
+          <span class="sandbox-card-label">${c.label}</span>
+          <span class="sandbox-card-num">${c.number}</span>
+        </div>`).join("");
+
+          log(`Connected — ${data.location_name} (${data.environment})`, "ok");
+        }
+      } catch {
+        log("Backend not reachable — start: python app.py", "err");
+        document.getElementById("location-name").textContent = "Backend offline";
+        // Show static sandbox cards anyway
+        document.getElementById("sandbox-cards").innerHTML = [
+          { label: "Visa (success)", number: "4111 1111 1111 1111" },
+          { label: "Mastercard (success)", number: "5105 1051 0510 5100" },
+          { label: "Card declined", number: "4000 0000 0000 0002" },
+        ].map(c => `<div class="sandbox-card"><span class="sandbox-card-label">${c.label}</span><span class="sandbox-card-num">${c.number}</span></div>`).join("");
+      }
+    }
+
+    // ─── Init ─────────────────────────────────────────────────────────────────────
+    (async function init() {
+      renderProducts();
+      renderCart();
+      await loadSandboxInfo();
+      await initSquare();
+    })();
+  </script>
+</body>
+
+</html>
